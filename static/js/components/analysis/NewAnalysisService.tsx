@@ -137,6 +137,18 @@ const NewAnalysisService = ({ onClose = null }: NewAnalysisServiceProps) => {
           "Show this analysis service on the analysis dropdown on the resource",
         default: true,
       },
+      upload_only: {
+        type: "boolean",
+        title:
+          "Upload only: results are uploaded via the analysis_upload endpoint, the service is never run",
+        default: false,
+      },
+      accepts_uploads: {
+        type: "boolean",
+        title:
+          "Also accept uploaded results via the analysis_upload endpoint (always on for upload only)",
+        default: false,
+      },
     },
     required: [
       "name",

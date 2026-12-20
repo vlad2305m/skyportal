@@ -3,6 +3,7 @@ __all__ = [
     "ObjAnalysis",
     "GcnEventAnalysis",
     "DefaultAnalysis",
+    "UPLOAD_HANDLED_BY_URL",
 ]
 
 import base64
@@ -59,6 +60,11 @@ log = make_log("models/analysis")
 RE_SLASHES = re.compile(r"^[\w_\-\+\/\\]*$")
 RE_NO_SLASHES = re.compile(r"^[\w_\-\+]*$")
 MAX_FILEPATH_LENGTH = 255
+
+# ObjAnalysis.handled_by_url of a result posted via the analysis_upload endpoint
+# rather than delivered by the service's webhook (whose entries point at
+# api/webhook/...). Exposed to clients as ObjAnalysis.uploaded.
+UPLOAD_HANDLED_BY_URL = "/"
 
 
 class AnalysisService(Base):
@@ -180,7 +186,22 @@ class AnalysisService(Base):
         doc=(
             "If true, the analysis service is an upload type, where the user is responsible"
             " for providing the input data to the service. If false, the service is "
-            " called using the data provided in input_data_types"
+            " called using the data provided in input_data_types. An upload_only"
+            " service can never be run, only uploaded to."
+        ),
+    )
+
+    accepts_uploads = sa.Column(
+        sa.Boolean,
+        nullable=False,
+        default=False,
+        server_default=sa.false(),
+        doc=(
+            "If true, results can be uploaded to this service via the analysis_upload"
+            " endpoint. Always true for an upload_only service; for a service that is"
+            " run, it lets uploads supplement the results the service delivers via its"
+            " webhook. Uploaded results are stored as-is: unlike webhook results they"
+            " never create annotations, classifications or summary embeddings."
         ),
     )
 
@@ -543,9 +564,16 @@ class ObjAnalysis(Base, AnalysisMixin, WebhookMixin):
             doc="The ObjAnalysis's Obj.",
         )
 
+    @property
+    def uploaded(self):
+        """True if posted via the analysis_upload endpoint rather than
+        delivered by the analysis service's webhook."""
+        return self.handled_by_url == UPLOAD_HANDLED_BY_URL
+
     def to_dict(self):
         d = super().to_dict()
         d.pop("token", None)
+        d["uploaded"] = self.uploaded
         return d
 
 
@@ -695,6 +723,16 @@ def delete_assoc_analysis_data_from_disk(mapper, connection, target):
     for analysis in target.obj_analyses:
         log(f" ... deleting analysis data for analysis id={analysis.id}")
         analysis.delete_data()
+
+
+@event.listens_for(AnalysisService, "before_insert")
+@event.listens_for(AnalysisService, "before_update")
+def upload_only_accepts_uploads(mapper, connection, target):
+    """An upload_only service only exists to be uploaded to, so it always
+    accepts uploads -- keeps accepts_uploads the single flag the
+    analysis_upload endpoint checks, however the row was written."""
+    if target.upload_only:
+        target.accepts_uploads = True
 
 
 def _default_analysis_gated():

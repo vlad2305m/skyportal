@@ -288,7 +288,8 @@ def post_analysis(
         Object ID to analyze.
     analysis_service_id : int
         ID of the analysis service to run. Must not be an upload-only
-        service (use :func:`post_analysis_upload` for those).
+        service, which can only be uploaded to (use
+        :func:`post_analysis_upload` for those).
     payload : AnalysisPost, optional
         Run options. ``analysis_parameters`` keys must be declared by the
         service's ``optional_analysis_parameters``. If ``group_ids`` is
@@ -393,10 +394,13 @@ def post_analysis_upload(
     analysis_service_id: int,
     payload: AnalysisUploadPost,
 ) -> AnalysisUploadResponse:
-    """Upload results for an upload-only analysis service.
+    """Upload results to an analysis service that accepts uploads.
 
-    Requires the "Run Analyses" permission. The analysis is stored as
-    completed without calling any external service.
+    Every upload-only service accepts uploads, and so does any other service
+    with ``accepts_uploads`` set. Requires the "Run Analyses" permission. The
+    analysis is stored as completed, marked ``uploaded``, without calling any
+    external service; unlike results a service delivers itself, it never
+    creates annotations, classifications or summary embeddings.
 
     Parameters
     ----------
@@ -405,12 +409,13 @@ def post_analysis_upload(
     obj_id : str
         Object ID the analysis belongs to.
     analysis_service_id : int
-        ID of the analysis service; must be an upload-only service.
+        ID of the analysis service; it must accept uploads.
     payload : AnalysisUploadPost
         The results to store. ``analysis`` holds the results data (e.g.
-        ``{"results": ...}``); ``message`` becomes the status message. If
-        ``group_ids`` is omitted, results are visible to all of the
-        token's groups.
+        ``{"results": ...}``); ``message`` becomes the status message;
+        ``analysis_parameters`` keys must be declared by the service's
+        ``optional_analysis_parameters``. If ``group_ids`` is omitted,
+        results are visible to all of the token's groups.
     """
     response = client.post(
         f"/api/obj/{obj_id}/analysis_upload/{analysis_service_id}",

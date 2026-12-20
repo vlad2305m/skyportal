@@ -783,7 +783,11 @@ def _list_available_analysis_services(obj_id: str, session) -> list[dict[str, An
     services = (
         session.scalars(
             AnalysisService.select(session.user_or_token, mode="read")
-            .where(AnalysisService.enabled.is_(True))
+            .where(
+                AnalysisService.enabled.is_(True),
+                # Offered to be triggered; an upload_only service cannot run.
+                AnalysisService.upload_only.isnot(True),
+            )
             .order_by(AnalysisService.display_name.asc(), AnalysisService.name.asc())
         )
         .unique()

@@ -69,6 +69,7 @@ class AnalysisServiceResponse(BaseModel):
     input_data_types: list[AnalysisInputType] = Field(default_factory=list)
     timeout: float | None = None
     upload_only: bool | None = None
+    accepts_uploads: bool | None = None
     display_on_resource_dropdown: bool | None = None
     is_summary: bool | None = None
     groups: list[GroupResponse] = Field(default_factory=list)
@@ -109,6 +110,9 @@ class ObjAnalysisResponse(BaseModel):
     show_plots: bool | None = None
     show_corner: bool | None = None
     analysis_parameters: dict[str, Any] | None = None
+    # True if posted via the analysis_upload endpoint rather than delivered by
+    # the service's webhook (derived from handled_by_url).
+    uploaded: bool | None = None
     input_filters: dict[str, Any] | None = None
     invalid_after: datetime | None = None
     token: str | None = None
@@ -201,6 +205,7 @@ class AnalysisServicePost(BaseModel):
     enabled: bool | None = None
     timeout: float | None = None
     upload_only: bool | None = None
+    accepts_uploads: bool | None = None
     is_summary: bool | None = None
     display_on_resource_dropdown: bool | None = None
     group_ids: list[int] | None = None
@@ -226,6 +231,7 @@ class AnalysisServiceUpdate(BaseModel):
     enabled: bool | None = None
     timeout: float | None = None
     upload_only: bool | None = None
+    accepts_uploads: bool | None = None
     is_summary: bool | None = None
     display_on_resource_dropdown: bool | None = None
     group_ids: list[int] | None = None
@@ -245,11 +251,12 @@ class AnalysisPost(BaseModel):
 
 
 class AnalysisUploadPost(BaseModel):
-    """Payload for uploading results to an upload-only analysis service."""
+    """Payload for uploading results to an analysis service that accepts uploads."""
 
     model_config = ConfigDict(extra="forbid")
 
     analysis: dict[str, Any] | None = None
+    analysis_parameters: dict[str, Any] | None = None
     message: str | None = None
     show_parameters: bool | None = None
     show_plots: bool | None = None
@@ -348,7 +355,14 @@ class AnalysisServicePostBody(BaseModel):
     upload_only: bool | None = Field(
         default=None,
         description="If true, the analysis service is an upload type, where the "
-        "user provides the input data.",
+        "user provides the input data: it can only be uploaded to, never run.",
+    )
+    accepts_uploads: bool | None = Field(
+        default=None,
+        description="If true, results can be uploaded to this service via the "
+        "analysis_upload endpoint. Always true for an upload_only service "
+        "(false is rejected); for a service that is run, lets uploads "
+        "supplement its webhook results. Defaults to false.",
     )
     group_ids: list[int] | None = Field(
         default=None,
@@ -404,12 +418,18 @@ class AnalysisPatchBody(BaseModel):
 
 
 class AnalysisUploadBody(BaseModel):
-    """Request body for uploading an upload_only analysis result."""
+    """Request body for uploading a result to an analysis service that accepts
+    uploads (see the service's accepts_uploads)."""
 
     model_config = ConfigDict(extra="forbid")
 
     analysis: dict[str, Any] = Field(
         default_factory=dict, description="Results data of this analysis."
+    )
+    analysis_parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Parameters the result was produced with; validated against "
+        "the service's optional_analysis_parameters, as for a run.",
     )
     message: str = Field(
         default="", description="Status message to store with the analysis."

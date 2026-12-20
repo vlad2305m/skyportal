@@ -52,6 +52,7 @@ from ...enum_types import (
     WEBHOOK_STATUS_TYPES,
 )
 from ...models import (
+    UPLOAD_HANDLED_BY_URL,
     AnalysisService,
     Annotation,
     Classification,
@@ -132,6 +133,26 @@ def unknown_analysis_parameters(params, optional_analysis_parameters):
     allowed = set(optional_analysis_parameters.keys()) | RESERVED_ANALYSIS_PARAMETERS
     return set(params.keys()) - allowed
 
+
+def upload_only_run_error(analysis_service):
+    """Message for an attempt to run an upload_only service, None if it can run.
+
+    Shared by every run path (the analysis endpoint, default analyses, the
+    publication report) so none of them sends a request to an upload_only
+    service's URL.
+    """
+    if not analysis_service.upload_only:
+        return None
+    return (
+        f"Analysis Service ID: {analysis_service.id} is of type upload_only."
+        " Please use the analysis_upload endpoint."
+    )
+
+
+UPLOAD_FLAGS_CONFLICT = (
+    "`accepts_uploads` cannot be false for an upload_only service, which can only "
+    "be uploaded to."
+)
 
 # check for API key
 summary_config = copy.deepcopy(cfg["analysis_services.openai_analysis_service.summary"])
@@ -687,6 +708,10 @@ def post_analysis(
         The ID of the analysis.
     """
 
+    run_error = upload_only_run_error(analysis_service)
+    if run_error:
+        raise ValueError(run_error)
+
     input_data_types = analysis_service.input_data_types.copy()
 
     inputs, correct_extinction = _analysis_inputs(analysis_parameters)
@@ -884,6 +909,10 @@ async def post_analysis_async(
     author_id_val = author.id
     current_user_id_val = current_user.id
     author = await session.get(User, author_id_val)
+
+    run_error = upload_only_run_error(analysis_service)
+    if run_error:
+        raise ValueError(run_error)
 
     input_data_types = analysis_service.input_data_types.copy()
 
@@ -1195,6 +1224,9 @@ class AnalysisServiceHandler(BaseHandler):
                         f'`_authinfo` must contain a key for "{authentication_type}".'
                     )
 
+        if body.upload_only and body.accepts_uploads is False:
+            return self.error(UPLOAD_FLAGS_CONFLICT, status=400)
+
         data = body.model_dump(exclude_unset=True, by_alias=True)
         group_ids = data.pop("group_ids", None)
         async with self.AsyncSession() as session:
@@ -1362,6 +1394,14 @@ class AnalysisServiceHandler(BaseHandler):
             if s is None:
                 return self.error("Cannot access this Analysis Service.", status=403)
 
+            upload_only = (
+                body.upload_only
+                if "upload_only" in body.model_fields_set
+                else s.upload_only
+            )
+            if upload_only and body.accepts_uploads is False:
+                return self.error(UPLOAD_FLAGS_CONFLICT, status=400)
+
             data = body.model_dump(exclude_unset=True, by_alias=True)
             group_ids = data.pop("group_ids", None)
 
@@ -1519,14 +1559,9 @@ class AnalysisHandler(BaseHandler):
                     status=403,
                 )
 
-            if analysis_service.upload_only:
-                return self.error(
-                    message=(
-                        f"Analysis Service ID: {analysis_service_id} is of type upload_only."
-                        " Please use the analysis_upload endpoint."
-                    ),
-                    status=403,
-                )
+            run_error = upload_only_run_error(analysis_service)
+            if run_error:
+                return self.error(message=run_error, status=403)
 
             analysis_parameters = body.analysis_parameters
 
@@ -2333,7 +2368,7 @@ class AnalysisProductsHandler(BaseHandler):
             return self.error("No data found for this Analysis.", status=404)
 
 
-class AnalysisUploadOnlyHandler(BaseHandler):
+class AnalysisUploadHandler(BaseHandler):
     @permissions(["Run Analyses"])
     async def post(
         self,
@@ -2345,8 +2380,13 @@ class AnalysisUploadOnlyHandler(BaseHandler):
     ):
         """
         ---
-        summary: Upload an upload_only analysis result
-        description: Upload an upload_only analysis result
+        summary: Upload an analysis result
+        description: |
+          Upload a result to an analysis service that accepts uploads: every
+          upload_only service, and any other service with accepts_uploads set.
+          The result is stored as a completed analysis marked `uploaded`. Unlike
+          results a service delivers via its webhook, uploaded results never
+          create annotations, classifications or summary embeddings.
         tags:
           - analysis
         responses:
@@ -2388,10 +2428,29 @@ class AnalysisUploadOnlyHandler(BaseHandler):
                     message=f"Could not access Analysis Service ID: {analysis_service_id}.",
                     status=403,
                 )
-            if not analysis_service.upload_only:
+            if not analysis_service.accepts_uploads:
                 return self.error(
-                    message=f"Analysis Service ID: {analysis_service_id} is not of type upload_only.",
+                    message=(
+                        f"Analysis Service ID: {analysis_service_id} does not accept uploads."
+                        " Set accepts_uploads on the service to allow them."
+                    ),
                     status=403,
+                )
+
+            analysis_parameters = body.analysis_parameters
+            if isinstance(analysis_service.optional_analysis_parameters, str):
+                optional_analysis_parameters = json.loads(
+                    analysis_service.optional_analysis_parameters
+                )
+            else:
+                optional_analysis_parameters = (
+                    analysis_service.optional_analysis_parameters or {}
+                )
+            if unknown_analysis_parameters(
+                analysis_parameters, optional_analysis_parameters
+            ):
+                return self.error(
+                    f"Invalid analysis_parameters: {analysis_parameters}.", status=400
                 )
 
             group_ids = body.group_ids
@@ -2451,10 +2510,10 @@ class AnalysisUploadOnlyHandler(BaseHandler):
                     show_parameters=body.show_parameters,
                     show_plots=body.show_plots,
                     show_corner=body.show_corner,
-                    analysis_parameters={},
+                    analysis_parameters=analysis_parameters,
                     status="completed",
                     status_message=status_message,
-                    handled_by_url="/",
+                    handled_by_url=UPLOAD_HANDLED_BY_URL,
                     invalid_after=invalid_after,
                     last_activity=utcnow_naive(),
                 )
@@ -2475,9 +2534,9 @@ class AnalysisUploadOnlyHandler(BaseHandler):
             if len(results.keys()) > 0:
                 analysis._data = results
                 analysis.save_data()
-                message = f"Saved upload_only analysis data at {analysis.filename}. Message: {analysis.status_message}"
+                message = f"Saved uploaded analysis data at {analysis.filename}. Message: {analysis.status_message}"
             else:
-                message = f"Note: empty analysis upload_only results. Message: {analysis.status_message}"
+                message = f"Note: empty uploaded analysis results. Message: {analysis.status_message}"
             log(message)
             await session.commit()
             return self.success(data={"id": analysis.id, "message": message})
@@ -2647,6 +2706,12 @@ class DefaultAnalysisHandler(BaseHandler):
                 if analysis_service is None:
                     return self.error(
                         f"Analysis service {analysis_service_id} not found", status=404
+                    )
+                run_error = upload_only_run_error(analysis_service)
+                if run_error:
+                    return self.error(
+                        f"A default analysis runs its service. {run_error}",
+                        status=400,
                     )
 
                 # Multiple default analyses per service are allowed — e.g. one

@@ -21,7 +21,7 @@ from skyportal.handlers.api import (
     AnalysisHandler,
     AnalysisProductsHandler,
     AnalysisServiceHandler,
-    AnalysisUploadOnlyHandler,
+    AnalysisUploadHandler,
     AnalysisWebhookHandler,
     AnnotationHandler,
     AssignmentHandler,
@@ -401,7 +401,7 @@ skyportal_handlers = [
     (r"/api/analysis_service(/.*)?", AnalysisServiceHandler),
     (
         r"/api/(obj)/([0-9A-Za-z-_]+)/analysis_upload(/[0-9]+)?",
-        AnalysisUploadOnlyHandler,
+        AnalysisUploadHandler,
     ),
     (r"/api/(obj)/([0-9A-Za-z-_]+)/analysis(/[0-9]+)?", AnalysisHandler),
     (r"/api/(obj)/analysis(/[0-9]+)?", AnalysisHandler),
