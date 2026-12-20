@@ -263,6 +263,7 @@ const AnalysisForm = ({
         analysisServiceList.find(
           (s: any) =>
             s?.display_on_resource_dropdown !== false &&
+            !s?.upload_only &&
             serviceHasRequiredInputs(s),
         ) || analysisServiceList[0];
       setSelectedServiceId(firstEnabled?.id);
@@ -292,6 +293,8 @@ const AnalysisForm = ({
     .filter(
       (s: any, i: number) =>
         s.display_on_resource_dropdown !== false &&
+        // An upload_only service can only be uploaded to, never run.
+        !s.upload_only &&
         analysisServiceList.findIndex((o: any) => o.name === s.name) === i,
     )
     // Autocomplete groupBy needs the options sorted by group.

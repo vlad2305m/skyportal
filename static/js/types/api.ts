@@ -727,8 +727,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload an upload_only analysis result
-         * @description <b>Permission(s) required:</b> <em>Run Analyses (or System admin)</em><br><br>Upload an upload_only analysis result
+         * Upload an analysis result
+         * @description <b>Permission(s) required:</b> <em>Run Analyses (or System admin)</em><br><br>Upload a result to an analysis service that accepts uploads: every
+         *     upload_only service, and any other service with accepts_uploads set.
+         *     The result is stored as a completed analysis marked `uploaded`. Unlike
+         *     results a service delivers via its webhook, uploaded results never
+         *     create annotations, classifications or summary embeddings.
          */
         post: {
             parameters: {
@@ -29115,8 +29119,10 @@ export interface components {
             input_data_types?: string[] | null;
             /** @description Max time in seconds to wait for the analysis service to complete. */
             timeout?: number | null;
-            /** @description If true, the analysis service is an upload type, where the user is responsible for providing the input data to the service. If false, the service is  called using the data provided in input_data_types */
+            /** @description If true, the analysis service is an upload type, where the user is responsible for providing the input data to the service. If false, the service is  called using the data provided in input_data_types. An upload_only service can never be run, only uploaded to. */
             upload_only?: boolean | null;
+            /** @description If true, results can be uploaded to this service via the analysis_upload endpoint. Always true for an upload_only service; for a service that is run, it lets uploads supplement the results the service delivers via its webhook. Uploaded results are stored as-is: unlike webhook results they never create annotations, classifications or summary embeddings. */
+            accepts_uploads?: boolean;
             /** @description If true, this analysis service will be displayed as a possible option for an end-user to run on a resource page (e.g. a source). If false, then the analysis will still be available programmatically, but will not be displayed as an option to end-users. Default: True. */
             display_on_resource_dropdown?: boolean | null;
             /** @description If true, the results of an analysis using this service will be saved as a summary on the resource page (e.g. a source). This is useful for AI generated summaries of a source that should be displayed differently than the full results of an analysis. Default: False. */
@@ -29174,8 +29180,10 @@ export interface components {
             input_data_types?: string[] | null;
             /** @description Max time in seconds to wait for the analysis service to complete. */
             timeout?: number | null;
-            /** @description If true, the analysis service is an upload type, where the user is responsible for providing the input data to the service. If false, the service is  called using the data provided in input_data_types */
+            /** @description If true, the analysis service is an upload type, where the user is responsible for providing the input data to the service. If false, the service is  called using the data provided in input_data_types. An upload_only service can never be run, only uploaded to. */
             upload_only?: boolean | null;
+            /** @description If true, results can be uploaded to this service via the analysis_upload endpoint. Always true for an upload_only service; for a service that is run, it lets uploads supplement the results the service delivers via its webhook. Uploaded results are stored as-is: unlike webhook results they never create annotations, classifications or summary embeddings. */
+            accepts_uploads?: boolean;
             /** @description If true, this analysis service will be displayed as a possible option for an end-user to run on a resource page (e.g. a source). If false, then the analysis will still be available programmatically, but will not be displayed as an option to end-users. Default: True. */
             display_on_resource_dropdown?: boolean | null;
             /** @description If true, the results of an analysis using this service will be saved as a summary on the resource page (e.g. a source). This is useful for AI generated summaries of a source that should be displayed differently than the full results of an analysis. Default: False. */
@@ -49129,10 +49137,16 @@ export interface components {
             display_on_resource_dropdown: boolean | null;
             /**
              * Upload Only
-             * @description If true, the analysis service is an upload type, where the user provides the input data.
+             * @description If true, the analysis service is an upload type, where the user provides the input data: it can only be uploaded to, never run.
              * @default null
              */
             upload_only: boolean | null;
+            /**
+             * Accepts Uploads
+             * @description If true, results can be uploaded to this service via the analysis_upload endpoint. Always true for an upload_only service (false is rejected); for a service that is run, lets uploads supplement its webhook results. Defaults to false.
+             * @default null
+             */
+            accepts_uploads: boolean | null;
             /**
              * Group Ids
              * @description List of group IDs corresponding to which groups should be able to use the Analysis Service. Defaults to all of requesting user's groups.
@@ -49245,10 +49259,16 @@ export interface components {
             display_on_resource_dropdown: boolean | null;
             /**
              * Upload Only
-             * @description If true, the analysis service is an upload type, where the user provides the input data.
+             * @description If true, the analysis service is an upload type, where the user provides the input data: it can only be uploaded to, never run.
              * @default null
              */
             upload_only: boolean | null;
+            /**
+             * Accepts Uploads
+             * @description If true, results can be uploaded to this service via the analysis_upload endpoint. Always true for an upload_only service (false is rejected); for a service that is run, lets uploads supplement its webhook results. Defaults to false.
+             * @default null
+             */
+            accepts_uploads: boolean | null;
             /**
              * Group Ids
              * @description List of group IDs corresponding to which groups should be able to use the Analysis Service. Defaults to all of requesting user's groups.
@@ -49258,7 +49278,8 @@ export interface components {
         };
         /**
          * AnalysisUploadBody
-         * @description Request body for uploading an upload_only analysis result.
+         * @description Request body for uploading a result to an analysis service that accepts
+         *     uploads (see the service's accepts_uploads).
          */
         AnalysisUploadBody: {
             /**
@@ -49266,6 +49287,13 @@ export interface components {
              * @description Results data of this analysis.
              */
             analysis?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Analysis Parameters
+             * @description Parameters the result was produced with; validated against the service's optional_analysis_parameters, as for a run.
+             */
+            analysis_parameters?: {
                 [key: string]: unknown;
             };
             /**

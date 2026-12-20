@@ -1219,6 +1219,13 @@ def test_upload_analysis(
 
     analysis_service_id = data["data"]["id"]
 
+    # an upload_only service always accepts uploads
+    status, data = api(
+        "GET", f"analysis_service/{analysis_service_id}", token=analysis_service_token
+    )
+    assert status == 200
+    assert data["data"]["accepts_uploads"] is True
+
     # this should fail because the analysis service is an upload_only service
     # and the normal analysis endpoint (which kicks off a webhook) is
     # not allowed.
@@ -1316,7 +1323,7 @@ def test_upload_analysis(
     )
     assert status == 200
     assert data["status"] == "success"
-    assert data["data"]["message"].find("empty analysis upload_only results") != -1
+    assert data["data"]["message"].find("empty uploaded analysis results") != -1
 
     # this should fail because the user's token does not have "Run Analyses"
     # persmissions
@@ -1327,6 +1334,130 @@ def test_upload_analysis(
         data=params,
     )
     assert status == 403
+
+
+def test_upload_to_runnable_analysis_service(
+    analysis_service_token, analysis_token, public_group, public_source
+):
+    post_data = {
+        "name": str(uuid.uuid4()),
+        "display_name": "test runnable analysis service",
+        "url": "http://example.com",
+        "authentication_type": "none",
+        "analysis_type": "meta_analysis",
+        "optional_analysis_parameters": json.dumps({"model": ["a", "b"]}),
+        "group_ids": [public_group.id],
+    }
+    status, data = api(
+        "POST", "analysis_service", data=post_data, token=analysis_service_token
+    )
+    assert status == 200
+    service_id = data["data"]["id"]
+
+    # a service that is run only takes results from its own webhook by default
+    status, data = api(
+        "GET", f"analysis_service/{service_id}", token=analysis_service_token
+    )
+    assert data["data"]["accepts_uploads"] is False
+    upload_url = f"obj/{public_source.id}/analysis_upload/{service_id}"
+    status, data = api("POST", upload_url, token=analysis_token, data={})
+    assert status == 403
+    assert "does not accept uploads" in data["message"]
+
+    # once it opts in, it keeps running and also takes uploads
+    status, data = api(
+        "PATCH",
+        f"analysis_service/{service_id}",
+        data={"accepts_uploads": True},
+        token=analysis_service_token,
+    )
+    assert status == 200
+
+    # uploaded parameters are checked against the service's, as for a run
+    status, data = api(
+        "POST",
+        upload_url,
+        token=analysis_token,
+        data={"analysis_parameters": {"not_declared": "x"}},
+    )
+    assert status == 400
+
+    status, data = api(
+        "POST",
+        upload_url,
+        token=analysis_token,
+        data={
+            "analysis_parameters": {"model": "a"},
+            "analysis": {"results": {"format": "json", "data": {"x": 1}}},
+        },
+    )
+    assert status == 200
+    analysis_id = data["data"]["id"]
+
+    status, data = api("GET", f"obj/analysis/{analysis_id}", token=analysis_token)
+    assert status == 200
+    assert data["data"]["uploaded"] is True
+    assert data["data"]["analysis_parameters"] == {"model": "a"}
+    assert data["data"]["status"] == "completed"
+
+    # opting back out closes uploads again
+    status, data = api(
+        "PATCH",
+        f"analysis_service/{service_id}",
+        data={"accepts_uploads": False},
+        token=analysis_service_token,
+    )
+    assert status == 200
+    status, data = api("POST", upload_url, token=analysis_token, data={})
+    assert status == 403
+
+
+def test_upload_only_service_flags_stay_consistent(
+    analysis_service_token, public_group
+):
+    post_data = {
+        "name": str(uuid.uuid4()),
+        "display_name": "test upload only flags",
+        "url": "http://example.com",
+        "authentication_type": "none",
+        "analysis_type": "meta_analysis",
+        "upload_only": True,
+        "group_ids": [public_group.id],
+    }
+
+    # an upload_only service that refuses uploads would accept nothing at all
+    status, data = api(
+        "POST",
+        "analysis_service",
+        data={**post_data, "accepts_uploads": False},
+        token=analysis_service_token,
+    )
+    assert status == 400
+    assert "accepts_uploads" in data["message"]
+
+    status, data = api(
+        "POST", "analysis_service", data=post_data, token=analysis_service_token
+    )
+    assert status == 200
+    service_id = data["data"]["id"]
+
+    status, data = api(
+        "PATCH",
+        f"analysis_service/{service_id}",
+        data={"accepts_uploads": False},
+        token=analysis_service_token,
+    )
+    assert status == 400
+
+    # a default analysis runs its service, which an upload_only one never does
+    status, data = api(
+        "POST",
+        f"analysis_service/{service_id}/default_analysis",
+        data={"source_filter": {"group_id": public_group.id}},
+        token=analysis_service_token,
+    )
+    assert status == 400
+    assert "upload_only" in data["message"]
 
 
 def test_run_analysis_with_file_input(

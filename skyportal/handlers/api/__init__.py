@@ -8,7 +8,7 @@ from .analysis import (
     AnalysisHandler,
     AnalysisProductsHandler,
     AnalysisServiceHandler,
-    AnalysisUploadOnlyHandler,
+    AnalysisUploadHandler,
     DefaultAnalysisHandler,
 )
 from .annotation import AnnotationHandler

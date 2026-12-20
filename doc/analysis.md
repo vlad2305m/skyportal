@@ -6,7 +6,7 @@ There are a few exceptions where SkyPortal does provide in-app analysis, namely 
 
 ## External Analysis Services
 
-SkyPortal enables the establishment of 3rd party analysis services, which can be interacted with both programmatically and via the webapp. The basic idea is that data available to a user on a particular source can be sent externally (via POST request) for processing. The results of this processing are written back to SP asynchronously via a webhook. Those results can be displayed and queried in the webapp. SkyPortal also enables "requestless" analysis authenticated uploads if an analysis service is created using the `upload_only` flag.
+SkyPortal enables the establishment of 3rd party analysis services, which can be interacted with both programmatically and via the webapp. The basic idea is that data available to a user on a particular source can be sent externally (via POST request) for processing. The results of this processing are written back to SP asynchronously via a webhook. Those results can be displayed and queried in the webapp. SkyPortal also enables "requestless" analysis authenticated uploads to a service created with the `upload_only` flag, or to any service with the `accepts_uploads` flag.
 
 Some example use cases contemplated:
 
@@ -33,6 +33,7 @@ payload = {
     "analysis_type": "lightcurve_fitting",
     "input_data_types": ["photometry", "redshift"],
     "upload_only": False,
+    "accepts_uploads": False,
     "optional_analysis_parameters": '{"rrl_type": ["ab", "c", "d", "e"}',
     'timeout': 60,
     "group_ids": [2, 4, 9]
@@ -44,7 +45,9 @@ r = requests.post(url, headers=header, json= payload)
 analysis_id =  r.json()['data']['id']
 ```
 
-Setting `upload_only` to True will set that service as providing the results of a 3rd party analysis that does not make explicit use of SkyPortal data. Setting `upload_only` to False will mean that SkyPortal will package and send data to an external service and that service sends back data via a webhook.
+Setting `upload_only` to True will set that service as providing the results of a 3rd party analysis that does not make explicit use of SkyPortal data: it can only be uploaded to, never run. Setting `upload_only` to False will mean that SkyPortal will package and send data to an external service and that service sends back data via a webhook.
+
+Setting `accepts_uploads` to True lets users also upload results to a service that is run (see "Upload an Analysis" below), next to the results it delivers via its webhook. It is always True for an `upload_only` service (setting it to False there is rejected) and defaults to False otherwise, so only the service's own webhook can add results to it unless you opt in.
 
 We support header-based authentication and those authentications described in the `requests` package. You can also GET parameters of an analysis by ID and also modify (PATCH) and delete analyses. By default we place a cap of 50 completed analyses per object per user/token. Old or outdated analyses should be deleted as appropriate.
 
@@ -176,13 +179,15 @@ When two or more services on a source return a `prediction`, SkyPortal also show
 
 ### Upload an Analysis (non-webhook approach)
 
-If an analysis service is set up to be `upload_only` then users can POST analysis results directly SkyPortal using the `/api/obj/<source name>/analysis_upload` endpoint. The data uploaded should be in the same format expected from the webhook-method analysis services (see "What an Analysis Service Returns" above). The POST can also contain directives about whether to show the plots and results (similar to the webhook-based analysis request).
+If an analysis service accepts uploads -- every `upload_only` service, and any other service with `accepts_uploads` set -- then users can POST analysis results directly SkyPortal using the `/api/obj/<source name>/analysis_upload` endpoint. The data uploaded should be in the same format expected from the webhook-method analysis services (see "What an Analysis Service Returns" above). The POST can also contain directives about whether to show the plots and results (similar to the webhook-based analysis request), and the `analysis_parameters` the result was produced with, which must be declared by the service's `optional_analysis_parameters` as for a run.
+
+An uploaded analysis is stored as completed and marked `"uploaded": true` when retrieved, so clients can tell it apart from results the service delivered itself. Uploaded results are stored as-is: unlike webhook results, they never create annotations, ML classifications or summary embeddings, even if they contain `annotations` or `classifications`.
 
 As an example, a 3rd party analysis on the object named MySourceName using service number service_id can be uploaded as such:
 
 ```python
 params={
-  "status": "success",
+  "analysis_parameters": {},
   "message": "Ran this on my machine",
   "show_parameters": True,
   "analysis": {
